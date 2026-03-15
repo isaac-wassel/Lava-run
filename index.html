@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lava Run: Elite Protocol</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;700;900&display=swap');
+        
+        :root {
+            --primary: #ff4d00;
+            --accent: #ffae00;
+            --bg: #050507;
+            --glass: rgba(255, 255, 255, 0.02);
+            --border: rgba(255, 255, 255, 0.06);
+        }
+
+        body {
+            background-color: var(--bg);
+            margin: 0;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            color: white;
+            font-family: 'Outfit', sans-serif;
+            user-select: none;
+        }
+
+        canvas {
+            background: radial-gradient(circle at center, #0f0f12 0%, #050507 100%);
+            border-radius: 40px;
+            box-shadow: 0 50px 120px rgba(0, 0, 0, 0.9), 0 0 60px rgba(255, 77, 0, 0.08);
+            display: none;
+            border: 2px solid rgba(255,255,255,0.03);
+        }
+
+        .glass {
+            background: var(--glass);
+            backdrop-filter: blur(30px);
+            border: 1px solid var(--border);
+            border-radius: 32px;
+            box-shadow: 0 15px 40px rgba(0,0,0,0.4);
+        }
+
+        .mobile-overlay {
+            position: absolute;
+            width: 800px;
+            height: 450px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+        }
+
+        .btn-main {
+            background: linear-gradient(135deg, #ff4d00 0%, #ff8c00 100%);
+            padding: 18px 52px;
+            border-radius: 24px;
+            font-weight: 900;
+            text-transform: uppercase;
+            letter-spacing: 3px;
+            transition: all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+            box-shadow: 0 10px 30px rgba(255, 77, 0, 0.25);
+            border: 1px solid rgba(255,255,255,0.2);
+            cursor: pointer;
+        }
+
+        .btn-main:hover { transform: scale(1.05); box-shadow: 0 15px 40px rgba(255, 77, 0, 0.4); }
+        .btn-main:active { transform: scale(0.95); }
+
+        #loading-overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 500;
+            display: none;
+            overflow: hidden;
+            pointer-events: none;
+        }
+
+        /* Faster, smoother easing for the curtain */
+        .lava-wave {
+            position: absolute;
+            bottom: -110%; left: 0; width: 100%; height: 110%;
+            background: linear-gradient(0deg, #1a0500 0%, #ff4d00 40%, #ffae00 75%, #ffffff 100%);
+            transition: bottom 0.5s cubic-bezier(0.2, 1, 0.3, 1);
+            z-index: 510;
+        }
+
+        .door {
+            width: 50%; height: 100%;
+            background: radial-gradient(circle at center, #1e1e26 0%, #0a0a0f 100%);
+            border: 1px solid #33333f;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.6s cubic-bezier(0.2, 1, 0.3, 1);
+            position: relative;
+        }
+
+        .door-left { border-right: 6px solid #ff4d00; transform: translateX(-100%); }
+        .door-right { border-left: 6px solid #ff4d00; transform: translateX(100%); }
+
+        .door-emblem {
+            width: 140px; height: 140px;
+            background: #000;
+            border: 8px solid #ff4d00;
+            transform: rotate(45deg);
+            box-shadow: 0 0 60px rgba(255, 77, 0, 0.5), inset 0 0 30px rgba(255, 77, 0, 0.2);
+            position: relative;
+            z-index: 10;
+        }
+
+        .sector-grid {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 16px;
+            padding: 20px;
+            max-height: 280px;
+            overflow-y: auto;
+        }
+
+        .sector-card {
+            background: linear-gradient(180deg, rgba(255,255,255,0.05) 0%, rgba(255,255,255,0) 100%);
+            aspect-ratio: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            border-radius: 24px;
+            border: 1px solid var(--border);
+            cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .sector-num-label {
+            color: #ff4d00;
+            text-shadow: 0 0 10px rgba(255, 77, 0, 0.5);
+            font-weight: 900;
+            transition: all 0.3s ease;
+        }
+
+        .sector-card:hover:not(.locked) { 
+            background: rgba(255, 77, 0, 0.1); 
+            border-color: #ff4d00; 
+            transform: translateY(-4px);
+            box-shadow: 0 10px 30px rgba(255, 77, 0, 0.15);
+        }
+
+        .sector-card.locked { opacity: 0.15; cursor: not-allowed; filter: blur(1px); }
+
+        @keyframes numGlow {
+            0%, 100% { text-shadow: 0 0 10px rgba(255, 77, 0, 0.8), 0 0 20px rgba(255, 77, 0, 0.4); opacity: 1; }
+            50% { text-shadow: 0 0 20px rgba(255, 77, 0, 1), 0 0 40px rgba(255, 77, 0, 0.6); opacity: 0.9; }
+        }
+
+        #hud-level-num {
+            color: #ff4d00;
+            animation: numGlow 2s infinite ease-in-out;
+        }
+
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-thumb { background: #ff4d00; border-radius: 10px; }
+    </style>
+</head>
+<body>
+
+    <div id="loading-overlay">
+        <div id="lava-curtain" class="lava-wave"></div>
+        <div id="doors" class="absolute inset-0 flex opacity-0 transition-opacity duration-300 z-[520]">
+            <div id="door-l" class="door door-left">
+                <div class="door-emblem"><div class="absolute inset-0 border-4 border-orange-500/20 scale-125 animate-ping rounded-full"></div></div>
+            </div>
+            <div id="door-r" class="door door-right">
+                <div class="door-emblem"></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="menu-screen" class="mobile-overlay">
+        <div class="relative mb-8">
+            <h1 class="text-9xl font-black italic tracking-tighter mix-blend-screen">LAVA<span class="text-orange-500">RUN</span></h1>
+            <div class="absolute -bottom-4 left-0 w-full h-1 bg-gradient-to-r from-transparent via-orange-500 to-transparent blur-sm"></div>
+        </div>
+        <p class="text-white/30 text-[10px] tracking-[1em] font-black uppercase mb-16">Security Tier: Omega</p>
+        
+        <div class="flex gap-8">
+            <button class="btn-main" onclick="transitionTo('sector')">Start Sequence</button>
+            <button class="btn-secondary px-10 py-4 glass text-sm font-bold tracking-widest uppercase hover:text-orange-400 transition-all cursor-pointer" onclick="transitionTo('forge')">Modification</button>
+        </div>
+        
+        <div class="mt-20 glass px-10 py-5 flex items-center gap-5 border-orange-500/10">
+            <span class="text-orange-500 font-black text-2xl shadow-orange-500 shadow-2xl">❖</span>
+            <span id="menu-cores" class="font-black text-3xl tracking-tight">0</span>
+        </div>
+    </div>
+
+    <div id="sector-screen" class="mobile-overlay" style="display: none;">
+        <div class="glass w-[700px] p-12">
+            <div class="flex justify-between items-end mb-10">
+                <div>
+                    <h2 class="text-4xl font-black tracking-tighter">DATA SECTORS</h2>
+                    <p class="text-[10px] text-orange-500/60 tracking-[0.4em] uppercase font-bold">100 nodes available</p>
+                </div>
+                <button onclick="transitionTo('menu')" class="text-white/20 hover:text-white transition-colors font-black tracking-widest text-xs cursor-pointer">BACK</button>
+            </div>
+            <div class="sector-grid" id="sector-grid"></div>
+        </div>
+    </div>
+
+    <div id="forge-screen" class="mobile-overlay" style="display: none;">
+        <div class="glass w-[800px] p-12">
+            <div class="flex justify-between items-center mb-10">
+                <div>
+                    <h2 class="text-4xl font-black tracking-tighter">THE FORGE</h2>
+                    <p class="text-[10px] text-orange-500/60 tracking-[0.4em] uppercase font-bold">Hardware Synthesis</p>
+                </div>
+                <div class="flex items-center gap-4">
+                    <div class="glass px-6 py-2 text-orange-500 font-black border-orange-500/20">❖ <span id="forge-cores" class="text-white">0</span></div>
+                    <button onclick="transitionTo('menu')" class="text-white/20 hover:text-white transition-colors font-black tracking-widest text-xs cursor-pointer">BACK</button>
+                </div>
+            </div>
+            <div id="forge-items" class="grid grid-cols-4 gap-6 max-h-[300px] overflow-y-auto pr-2"></div>
+        </div>
+    </div>
+
+    <!-- Death Screen -->
+    <div id="death-screen" class="mobile-overlay" style="display: none;">
+        <div class="glass w-[500px] p-10 border-red-500/30 flex flex-col items-center text-center">
+            <div class="w-16 h-1 bg-red-600 mb-6 shadow-[0_0_15px_rgba(220,38,38,0.5)]"></div>
+            <h2 class="text-5xl font-black tracking-tighter mb-2 text-red-500">PROTOCOL<br>TERMINATED</h2>
+            <p id="death-reason" class="text-[10px] text-white/40 tracking-[0.5em] uppercase mb-8 font-bold">CORE CRITICAL FAILURE</p>
+            <div class="w-full grid grid-cols-2 gap-4 mb-10">
+                <div class="glass p-4 border-white/5">
+                    <div class="text-[8px] uppercase tracking-widest text-white/30 mb-1">Progress</div>
+                    <div id="death-progress" class="text-2xl font-black">0%</div>
+                </div>
+                <div class="glass p-4 border-white/5">
+                    <div class="text-[8px] uppercase tracking-widest text-white/30 mb-1">Sector</div>
+                    <div id="death-sector" class="text-2xl font-black">1</div>
+                </div>
+            </div>
+            <div class="flex flex-col w-full gap-3">
+                <button class="btn-main w-full" onclick="loadLevelSequence(levelIndex)">Retry Link</button>
+                <button class="w-full glass py-4 text-xs font-black tracking-widest uppercase hover:bg-white/5 cursor-pointer" onclick="transitionTo('menu')">Return to Base</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Win Screen -->
+    <div id="win-screen" class="mobile-overlay" style="display: none;">
+        <div class="glass w-[550px] p-12 border-emerald-500/30 flex flex-col items-center text-center">
+            <div class="w-20 h-1 bg-emerald-500 mb-6 shadow-[0_0_20px_rgba(16,185,129,0.5)]"></div>
+            <h2 class="text-5xl font-black tracking-tighter mb-2 text-emerald-400">SECTOR<br>SYNCHRONIZED</h2>
+            <p class="text-[10px] text-white/40 tracking-[0.5em] uppercase mb-10 font-bold">DATA CORE EXTRACTION COMPLETE</p>
+            <div class="w-full glass p-8 border-emerald-500/10 mb-10">
+                <div class="text-[10px] font-black text-emerald-500 uppercase tracking-widest mb-4">Transmission Results</div>
+                <div class="flex justify-around items-center">
+                    <div class="text-center">
+                        <div class="text-xs text-white/30 uppercase mb-1">Cores Found</div>
+                        <div id="win-cores" class="text-3xl font-black">0</div>
+                    </div>
+                    <div class="w-[1px] h-10 bg-white/10"></div>
+                    <div class="text-center">
+                        <div class="text-xs text-white/30 uppercase mb-1">Efficiency</div>
+                        <div class="text-3xl font-black text-emerald-400">100%</div>
+                    </div>
+                </div>
+            </div>
+            <div class="flex flex-col w-full gap-3">
+                <button id="btn-next-sector" class="btn-main w-full bg-gradient-to-r from-emerald-600 to-emerald-400 border-emerald-300/20" onclick="loadLevelSequence(levelIndex + 1)">Next Sector</button>
+                <button class="w-full glass py-4 text-xs font-black tracking-widest uppercase hover:bg-white/5 cursor-pointer" onclick="transitionTo('menu')">Main Terminal</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="hud" class="absolute top-12 w-[760px] z-50 pointer-events-none flex justify-between items-center" style="display: none;">
+        <div class="flex items-center gap-6">
+            <div class="glass px-6 py-3 border-l-4 border-l-orange-500 flex gap-6 items-center">
+                <div class="border-r border-white/10 pr-6">
+                    <div class="text-[8px] font-black text-orange-500 uppercase tracking-widest mb-1">Sector</div>
+                    <div id="hud-level-num" class="text-3xl font-black italic">01</div>
+                </div>
+                <div>
+                    <div class="text-[8px] font-black text-orange-500 uppercase tracking-widest mb-1">Sync Progress</div>
+                    <div class="flex items-center gap-3">
+                        <div class="w-32 bg-white/5 h-[6px] rounded-full overflow-hidden">
+                            <div id="hud-progress" class="bg-gradient-to-r from-orange-600 to-yellow-400 h-full w-0 transition-all"></div>
+                        </div>
+                        <span id="hud-percent" class="text-[10px] font-black text-white/50">0%</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="glass px-8 py-4 flex items-center gap-4 border-orange-500/20">
+            <span class="text-orange-500 font-black text-xl">❖</span>
+            <span id="hud-cores" class="text-2xl font-black">0</span>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const lavaCurtain = document.getElementById('lava-curtain');
+        const doors = document.getElementById('doors');
+        const doorL = document.getElementById('door-l');
+        const doorR = document.getElementById('door-r');
+        
+        canvas.width = 800;
+        canvas.height = 450;
+
+        let cores = parseInt(localStorage.getItem('lava_cores')) || 0;
+        let unlockedSectors = parseInt(localStorage.getItem('lava_unlocked')) || 1;
+        let ownedSkins = JSON.parse(localStorage.getItem('lava_skins')) || ['s-basic'];
+        let activeSkin = localStorage.getItem('lava_active') || 's-basic';
+        let levelCoresCollected = 0;
+
+        const skinData = [
+            { id: 's-basic', name: 'Original', price: 0, color: '#ffffff', accent: '#cccccc', tier: 'Common' },
+            { id: 's-ember', name: 'Ember', price: 100, color: '#ff4d00', accent: '#661100', tier: 'Common' },
+            { id: 's-neon', name: 'Cyber', price: 500, color: '#00ffcc', accent: '#004433', tier: 'Rare' },
+            { id: 's-void', name: 'Abyss', price: 1200, color: '#aa00ff', accent: '#220044', tier: 'Rare' },
+            { id: 's-gold', name: 'Relic', price: 3000, color: '#ffd700', accent: '#443300', tier: 'Epic' },
+            { id: 's-plasma', name: 'Plasma', price: 7500, color: '#ff0055', accent: '#440011', tier: 'Legendary' },
+            { id: 's-omni', name: 'Omni-V', price: 15000, color: '#00ccff', accent: '#002244', tier: 'Exotic' }
+        ];
+
+        let gameState = 'menu';
+        let levelIndex = 0;
+        let world = [];
+        let lavaX = -850;
+        let bgOffset = 0;
+        let shake = 0;
+        let currentProgress = 0;
+        const player = { x: 160, y: 320, vY: 0, rot: 0, jumping: false };
+        const GROUND = 340;
+
+        function saveGame() {
+            localStorage.setItem('lava_cores', cores);
+            localStorage.setItem('lava_unlocked', unlockedSectors);
+            localStorage.setItem('lava_skins', JSON.stringify(ownedSkins));
+            localStorage.setItem('lava_active', activeSkin);
+        }
+
+        function initApp() {
+            cores = parseInt(localStorage.getItem('lava_cores')) || 0;
+            unlockedSectors = parseInt(localStorage.getItem('lava_unlocked')) || 1;
+            ownedSkins = JSON.parse(localStorage.getItem('lava_skins')) || ['s-basic'];
+            activeSkin = localStorage.getItem('lava_active') || 's-basic';
+            const mCores = document.getElementById('menu-cores');
+            if(mCores) mCores.innerText = cores;
+            updateUI();
+        }
+
+        function hideAll() {
+            ['menu-screen', 'sector-screen', 'forge-screen', 'hud', 'death-screen', 'win-screen'].forEach(id => {
+                const el = document.getElementById(id);
+                if(el) el.style.display = 'none';
+            });
+        }
+
+        // FASTER UI Transitions
+        function transitionTo(screen) {
+            loadingOverlay.style.display = 'block';
+            lavaCurtain.style.bottom = '0%'; 
+            
+            // Reduced to 450ms (matches the 0.5s CSS transition with a tiny buffer)
+            setTimeout(() => {
+                hideAll();
+                canvas.style.display = 'none';
+                
+                if (screen === 'menu') {
+                    initApp();
+                    document.getElementById('menu-screen').style.display = 'flex';
+                } else if (screen === 'sector') {
+                    showSectorsUI();
+                    document.getElementById('sector-screen').style.display = 'flex';
+                } else if (screen === 'forge') {
+                    showForgeUI();
+                    document.getElementById('forge-screen').style.display = 'flex';
+                }
+
+                // Immediate descent
+                lavaCurtain.style.bottom = '-110%';
+                setTimeout(() => {
+                    loadingOverlay.style.display = 'none';
+                }, 500);
+            }, 450);
+        }
+
+        function showSectorsUI() {
+            const grid = document.getElementById('sector-grid');
+            grid.innerHTML = '';
+            for(let i=0; i<100; i++) {
+                const card = document.createElement('div');
+                const isLocked = i >= unlockedSectors;
+                card.className = `sector-card ${isLocked ? 'locked' : ''}`;
+                card.innerHTML = `<span class="text-2xl sector-num-label mb-1">${i+1}</span>
+                                  <span class="font-black text-[9px] uppercase tracking-widest text-white/40">${!isLocked ? 'LINK READY' : 'ENCRYPTED'}</span>`;
+                if(!isLocked) card.onclick = () => loadLevelSequence(i);
+                grid.appendChild(card);
+            }
+        }
+
+        function showForgeUI() {
+            const fCores = document.getElementById('forge-cores');
+            if(fCores) fCores.innerText = cores;
+            const grid = document.getElementById('forge-items');
+            grid.innerHTML = '';
+            skinData.forEach(s => {
+                const owned = ownedSkins.includes(s.id);
+                const active = activeSkin === s.id;
+                const item = document.createElement('div');
+                item.className = `glass p-6 text-center cursor-pointer border-2 transition-all group ${active ? 'border-orange-500 bg-orange-500/5' : 'border-transparent'}`;
+                item.innerHTML = `
+                    <div class="text-[8px] font-black uppercase mb-3 text-white/40">${s.tier}</div>
+                    <div class="relative w-16 h-16 mx-auto mb-6">
+                        <div class="absolute inset-0 blur-xl opacity-30 group-hover:opacity-100 transition-opacity" style="background:${s.color}"></div>
+                        <div class="relative w-full h-full rounded-xl border-2 border-white/10 flex items-center justify-center overflow-hidden" style="background:#000">
+                             <div class="w-12 h-12 rounded-lg" style="background:${s.color}; border: 3px solid ${s.accent}"></div>
+                        </div>
+                    </div>
+                    <h3 class="font-black text-sm uppercase tracking-tighter mb-1">${s.name}</h3>
+                    <p class="text-[10px] font-bold text-white/30 mb-4">${owned ? (active ? 'EQUIPPED' : 'SELECT') : '❖ ' + s.price}</p>
+                `;
+                item.onclick = () => {
+                    if(owned) { activeSkin = s.id; saveGame(); showForgeUI(); }
+                    else if(cores >= s.price) { cores -= s.price; ownedSkins.push(s.id); activeSkin = s.id; saveGame(); showForgeUI(); updateUI(); }
+                };
+                grid.appendChild(item);
+            });
+        }
+
+        // FASTER Level Loading
+        function loadLevelSequence(idx) {
+            levelIndex = idx;
+            levelCoresCollected = 0;
+            loadingOverlay.style.display = 'block';
+            lavaCurtain.style.bottom = '0%';
+            
+            setTimeout(() => {
+                hideAll();
+                doors.style.opacity = '1';
+                doorL.style.transform = 'translateX(0)';
+                doorR.style.transform = 'translateX(0)';
+                document.getElementById('hud-level-num').innerText = (idx + 1).toString().padStart(2, '0');
+                
+                // Rapidly init and then open
+                setTimeout(() => {
+                    canvas.style.display = 'block';
+                    initGame();
+                    
+                    setTimeout(() => {
+                        lavaCurtain.style.bottom = '-110%';
+                        doorL.style.transform = 'translateX(-100%)';
+                        doorR.style.transform = 'translateX(100%)';
+                        setTimeout(() => {
+                            loadingOverlay.style.display = 'none';
+                            doors.style.opacity = '0';
+                            document.getElementById('hud').style.display = 'flex';
+                            gameState = 'playing';
+                        }, 600);
+                    }, 600); // Shorter door delay
+                }, 300);
+            }, 450);
+        }
+
+        function initGame() {
+            world = [];
+            currentProgress = 0;
+            const count = 30 + (levelIndex * 8);
+            const obstacleChance = 0.4 + (Math.min(levelIndex, 20) * 0.02);
+            const spacing = 480 - (Math.min(levelIndex, 50) * 2);
+            for(let i=0; i<count; i++) {
+                const x = 1500 + (i * spacing);
+                const r = Math.random();
+                if(r < obstacleChance * 0.4) {
+                    world.push({t:'spike', x, y:GROUND, w:60, h:60});
+                } else if(r < obstacleChance * 0.7) {
+                    world.push({t:'block', x, y:GROUND-100, w:80, h:80});
+                } else if(r < obstacleChance * 0.85 && levelIndex >= 2) {
+                    world.push({t:'beam', x, y: 0, w: 20, h: GROUND, state: 0, timer: Math.random() * 100});
+                } else if(r < obstacleChance && levelIndex >= 5) {
+                    world.push({t:'sentinel', x, y: GROUND - 150, startY: GROUND - 150, w: 40, h: 40, offset: Math.random() * 10});
+                }
+                if(Math.random() < 0.3) world.push({t:'core', x: x + (spacing/2), y:GROUND-30});
+            }
+            const finalPos = 1500 + (count * spacing);
+            world.push({t:'goal', x: finalPos, y:GROUND-250, w:180, h:250});
+            player.y = GROUND - 36;
+            player.vY = 0; player.rot = 0;
+            lavaX = -950;
+        }
+
+        function jump() {
+            if(gameState === 'playing' && !player.jumping) {
+                player.vY = -17.2;
+                player.jumping = true;
+            }
+        }
+
+        window.addEventListener('mousedown', jump);
+        window.addEventListener('keydown', (e) => {
+            if(e.code === 'Space' || e.code === 'ArrowUp') {
+                e.preventDefault();
+                jump();
+            }
+        });
+
+        function endGame(reason) {
+            gameState = 'end';
+            document.getElementById('hud').style.display = 'none';
+            if (reason === 'SYNCED') {
+                if (levelIndex + 1 >= unlockedSectors) unlockedSectors = levelIndex + 2;
+                saveGame();
+                document.getElementById('win-screen').style.display = 'flex';
+                document.getElementById('win-cores').innerText = levelCoresCollected;
+                const btnNext = document.getElementById('btn-next-sector');
+                if (levelIndex >= 99) btnNext.style.display = 'none';
+                else btnNext.style.display = 'block';
+            } else {
+                saveGame();
+                document.getElementById('death-screen').style.display = 'flex';
+                document.getElementById('death-reason').innerText = reason;
+                document.getElementById('death-progress').innerText = Math.floor(currentProgress) + '%';
+                document.getElementById('death-sector').innerText = levelIndex + 1;
+            }
+        }
+
+        function updateUI() {
+            const mCores = document.getElementById('menu-cores');
+            const hCores = document.getElementById('hud-cores');
+            if(mCores) mCores.innerText = cores;
+            if(hCores) hCores.innerText = cores;
+        }
+
+        function drawPlayer(x, y, rotation, skinId) {
+            const s = skinData.find(x => x.id === skinId) || skinData[0];
+            ctx.save();
+            ctx.translate(x + 18, y + 18);
+            ctx.rotate(rotation * Math.PI / 180);
+            const pulse = Math.sin(Date.now() / 200) * 10;
+            ctx.shadowBlur = 30 + pulse;
+            ctx.shadowColor = s.color;
+            ctx.strokeStyle = s.color;
+            ctx.lineWidth = 4;
+            ctx.strokeRect(-20, -20, 40, 40);
+            ctx.fillStyle = s.color;
+            ctx.beginPath();
+            ctx.roundRect(-18, -18, 36, 36, 10);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            ctx.restore();
+        }
+
+        function update() {
+            if(gameState !== 'playing') return;
+            const speed = 9.5 + (levelIndex * 0.25);
+            bgOffset -= speed * 0.4;
+            const lavaAggression = 0.15 + (Math.min(levelIndex, 40) * 0.005);
+            const minSafeDistance = Math.max(40, 70 - (levelIndex * 0.5));
+            if (lavaX < player.x - minSafeDistance) lavaX += speed * lavaAggression;
+            player.vY += 0.95;
+            player.y += player.vY;
+            if(player.y > GROUND - 36) {
+                player.y = GROUND - 36;
+                player.vY = 0; player.jumping = false;
+                player.rot = Math.round(player.rot / 90) * 90;
+            } else {
+                player.rot += 7;
+            }
+            const dist = player.x - lavaX;
+            if(dist < 200) shake = (200 - dist) / 40;
+            else shake = 0;
+            let furthestX = 0;
+            world.forEach((obj, i) => {
+                obj.x -= speed;
+                if (obj.t === 'goal') furthestX = obj.x;
+                const hit = {x: player.x+10, y: player.y+10, w: 16, h: 16};
+                if(obj.t === 'core' && hit.x < obj.x+24 && hit.x+hit.w > obj.x && hit.y < obj.y+30 && hit.y+hit.h > obj.y) {
+                    cores++; levelCoresCollected++; updateUI(); world.splice(i, 1);
+                } else if(obj.t === 'spike' && hit.x < obj.x+obj.w-10 && hit.x+hit.w > obj.x+10 && hit.y+hit.h > obj.y-obj.h+10) {
+                    endGame('IMPACT DETECTED');
+                } else if(obj.t === 'block' && hit.x < obj.x+obj.w-5 && hit.x+hit.w > obj.x+5 && hit.y+hit.h > obj.y+5 && hit.y < obj.y+obj.h-5) {
+                    endGame('BLOCKAGE');
+                } else if(obj.t === 'beam') {
+                    obj.timer += (1 + levelIndex * 0.05);
+                    obj.state = (Math.floor(obj.timer / 60) % 2);
+                    if(obj.state === 1 && hit.x < obj.x+obj.w && hit.x+hit.w > obj.x) endGame('RADIATION LEAK');
+                } else if(obj.t === 'sentinel') {
+                    const sentSpeed = 400 - (levelIndex * 5);
+                    obj.y = obj.startY + Math.sin(Date.now() / sentSpeed + obj.offset) * 80;
+                    if(hit.x < obj.x+obj.w && hit.x+hit.w > obj.x && hit.y < obj.y+obj.h && hit.y+hit.h > obj.y) endGame('SENTINEL CONTACT');
+                } else if(obj.t === 'goal' && player.x > obj.x + 90) {
+                    endGame('SYNCED');
+                }
+            });
+            const levelLength = (30 + (levelIndex * 8)) * (480 - (Math.min(levelIndex, 50) * 2));
+            currentProgress = Math.max(0, Math.min(100, (1 - furthestX / levelLength) * 100));
+            const progBar = document.getElementById('hud-progress');
+            const progTxt = document.getElementById('hud-percent');
+            if(progBar) progBar.style.width = currentProgress + '%';
+            if(progTxt) progTxt.innerText = Math.floor(currentProgress) + '%';
+            if(lavaX > player.x - 5) endGame('THERMAL OVERTAKE');
+        }
+
+        function draw() {
+            ctx.save();
+            if(shake > 0 && gameState === 'playing') ctx.translate(Math.random()*shake - shake/2, Math.random()*shake - shake/2);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.fillStyle = '#08080a'; ctx.fillRect(0,0,800,450);
+            ctx.fillStyle = '#0d0d12';
+            for(let i=0; i<10; i++) {
+                const x = ((bgOffset + (i*500)) % 5000) - 500;
+                ctx.beginPath(); ctx.moveTo(x, GROUND); ctx.lineTo(x+250, 100); ctx.lineTo(x+500, GROUND); ctx.fill();
+            }
+            ctx.fillStyle = '#040406'; ctx.fillRect(0, GROUND, 800, canvas.height - GROUND);
+            ctx.strokeStyle = '#ff4d0008'; ctx.lineWidth = 2;
+            for(let i=0; i<20; i++) {
+                ctx.beginPath(); ctx.moveTo(0, GROUND + i*15); ctx.lineTo(800, GROUND + i*15); ctx.stroke();
+                const vX = (bgOffset % 80) + i*80;
+                ctx.beginPath(); ctx.moveTo(vX, GROUND); ctx.lineTo(vX, canvas.height); ctx.stroke();
+            }
+            world.forEach(obj => {
+                ctx.save();
+                if(obj.t === 'spike') {
+                    const grad = ctx.createLinearGradient(obj.x, obj.y-obj.h, obj.x, obj.y);
+                    grad.addColorStop(0, '#fff'); grad.addColorStop(0.5, '#ff4d00'); grad.addColorStop(1, '#330000');
+                    ctx.fillStyle = grad; ctx.shadowBlur = 30; ctx.shadowColor = '#ff4d00';
+                    ctx.beginPath(); ctx.moveTo(obj.x, obj.y); ctx.lineTo(obj.x+obj.w/2, obj.y-obj.h); ctx.lineTo(obj.x+obj.w, obj.y); ctx.fill();
+                } else if(obj.t === 'block') {
+                    ctx.fillStyle = '#11111a'; ctx.strokeStyle = '#444455'; ctx.lineWidth = 4;
+                    ctx.beginPath(); ctx.roundRect(obj.x, obj.y, obj.w, obj.h, 20); ctx.fill(); ctx.stroke();
+                } else if(obj.t === 'core') {
+                    const hover = Math.sin(Date.now()/150)*10;
+                    ctx.fillStyle = '#ffae00'; ctx.shadowBlur = 40; ctx.shadowColor = '#ffae00';
+                    ctx.beginPath(); ctx.arc(obj.x+15, obj.y+hover, 15, 0, Math.PI*2); ctx.fill();
+                } else if(obj.t === 'beam') {
+                    if(obj.state === 1) {
+                        ctx.fillStyle = '#00f2ff'; ctx.shadowBlur = 50; ctx.shadowColor = '#00f2ff';
+                        ctx.globalAlpha = 0.6; ctx.fillRect(obj.x, obj.y, obj.w, obj.h); ctx.globalAlpha = 1.0;
+                    } else {
+                        ctx.strokeStyle = '#00f2ff22'; ctx.setLineDash([5, 5]); ctx.strokeRect(obj.x, obj.y, obj.w, obj.h);
+                    }
+                } else if(obj.t === 'sentinel') {
+                    ctx.fillStyle = '#ff0055'; ctx.shadowBlur = 30; ctx.shadowColor = '#ff0055';
+                    ctx.beginPath(); ctx.moveTo(obj.x + 20, obj.y); ctx.lineTo(obj.x + 40, obj.y+20); ctx.lineTo(obj.x + 20, obj.y+40); ctx.lineTo(obj.x, obj.y+20); ctx.closePath(); ctx.fill();
+                    ctx.fillStyle = '#fff'; ctx.fillRect(obj.x+15, obj.y+15, 10, 10);
+                } else if(obj.t === 'goal') {
+                    ctx.fillStyle = '#000'; ctx.strokeStyle = '#ffae00'; ctx.lineWidth = 8;
+                    ctx.beginPath(); ctx.roundRect(obj.x, obj.y, obj.w, obj.h, 30); ctx.fill(); ctx.stroke();
+                    ctx.fillStyle = '#ffae00'; ctx.shadowBlur = 100; ctx.shadowColor = '#ffae00';
+                    ctx.fillRect(obj.x+obj.w/4, obj.y+obj.h/4, obj.w/2, obj.h/2);
+                }
+                ctx.restore();
+            });
+            const lG = ctx.createLinearGradient(lavaX-800, 0, lavaX, 0);
+            lG.addColorStop(0, 'transparent'); lG.addColorStop(0.6, '#330000aa'); lG.addColorStop(0.9, '#ff4d00'); lG.addColorStop(1, '#ffae00');
+            ctx.fillStyle = lG; ctx.fillRect(lavaX-800, 0, 800, canvas.height);
+            if(gameState !== 'menu') drawPlayer(player.x, player.y, player.rot, activeSkin);
+            ctx.restore();
+            update();
+            requestAnimationFrame(draw);
+        }
+
+        window.onload = initApp;
+        draw();
+    </script>
+</body>
+</html>
